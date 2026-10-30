@@ -114,7 +114,18 @@ export type AchievementId =
   | 'builder'
   | 'optimizer'
   | 'academy'
-  | 'week';
+  | 'week'
+  | 'catalog'
+  | 'benchMaster'
+  | 'fullRange'
+  | 'capital'
+  | 'industrialist'
+  | 'trader'
+  | 'megacity'
+  | 'perfectionist'
+  | 'month'
+  | 'splitterWeb'
+  | 'cloneArmy';
 
 export type MachineCategory = 'extract' | 'craft' | 'logistics';
 
@@ -234,6 +245,7 @@ export interface Metrics {
   researched: number;
   copied: number;
   demolished: number;
+  builtTypes: MachineType[];
   maxMoney: number;
   byItem: Partial<Record<ItemId, number>>;
 }

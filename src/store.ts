@@ -37,7 +37,7 @@ import {
   upgradeMachine,
 } from './sim/engine';
 import type { GameState, ItemId, MachineType, Point, RecipeId, TechId } from './sim/types';
-import { playSound, setSoundEnabled } from './sound';
+import { playSound, setSoundEnabled, startMusic } from './sound';
 
 const SAVE_KEY = 'furniture-sim-save-v1';
 const SOUND_KEY = 'furniture-sim-sound';
@@ -153,7 +153,13 @@ function normalizeSave(parsed: Partial<GameState>): GameState | null {
     ...defaults,
     ...(state.metrics ?? {}),
     byItem: { ...(state.metrics?.byItem ?? {}) },
+    builtTypes: Array.isArray(state.metrics?.builtTypes)
+      ? state.metrics.builtTypes.filter((type): type is MachineType => type in MACHINES)
+      : [...defaults.builtTypes],
   };
+  for (const machine of state.machines) {
+    if (!state.metrics.builtTypes.includes(machine.type)) state.metrics.builtTypes.push(machine.type);
+  }
   state.metrics.maxMoney = Math.max(state.money, state.metrics.maxMoney ?? 0);
 
   for (const id of ITEM_ORDER) {
@@ -314,6 +320,7 @@ export const useGame = create<GameStore>((set, get) => ({
     set((store) => {
       const next = !store.soundOn;
       setSoundEnabled(next);
+      if (next) startMusic();
       try {
         localStorage.setItem(SOUND_KEY, next ? 'on' : 'off');
       } catch {

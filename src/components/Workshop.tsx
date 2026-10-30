@@ -15,6 +15,7 @@ interface NodeDrag {
   kind: 'machine' | 'warehouse';
   startX: number;
   startY: number;
+  zoom: number;
   ids: string[];
   origins: Point[];
 }
@@ -57,6 +58,9 @@ function linksLabel(count: number): string {
 
 const PORT_TOP = NODE_H * 0.33;
 const PORT_BOTTOM = NODE_H * 0.7;
+const MIN_ZOOM = 0.4;
+const MAX_ZOOM = 2.4;
+const ZOOM_STEP = 1.12;
 
 function portOffset(machine: MachineState, slot?: 0 | 1): number {
   if (MACHINES[machine.type].splitter && slot !== undefined) {
@@ -270,10 +274,13 @@ export function Workshop() {
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const panRef = useRef<Point>({ x: 0, y: 0 });
+  const zoomRef = useRef(1);
+  const leftDownRef = useRef(false);
   const nodeDragRef = useRef<NodeDrag | null>(null);
   const panDragRef = useRef<PanDrag | null>(null);
   const linkRef = useRef<LinkDrag | null>(null);
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState(1);
   const [panning, setPanning] = useState(false);
   const [draggingNode, setDraggingNode] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -292,18 +299,55 @@ export function Workshop() {
 
   useEffect(() => {
     panRef.current = pan;
-  }, [pan]);
+    zoomRef.current = zoom;
+  }, [pan, zoom]);
+
+  const applyZoom = useCallback((factor: number, anchorX: number, anchorY: number) => {
+    const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoomRef.current * factor));
+    if (nextZoom === zoomRef.current) return;
+    const currentPan = panRef.current;
+    const worldX = (anchorX - currentPan.x) / zoomRef.current;
+    const worldY = (anchorY - currentPan.y) / zoomRef.current;
+    const nextPan = { x: anchorX - worldX * nextZoom, y: anchorY - worldY * nextZoom };
+    zoomRef.current = nextZoom;
+    panRef.current = nextPan;
+    setZoom(nextZoom);
+    setPan(nextPan);
+  }, []);
+
+  useEffect(() => {
+    const onDown = (event: PointerEvent) => {
+      if (event.button === 0) leftDownRef.current = true;
+    };
+    const onUp = (event: PointerEvent) => {
+      if (event.button === 0) leftDownRef.current = false;
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onUp, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onUp, true);
+    };
+  }, []);
 
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      if (leftDownRef.current || event.ctrlKey) {
+        const factor = event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP;
+        applyZoom(factor, event.clientX - rect.left, event.clientY - rect.top);
+        return;
+      }
       setPan((current) => ({ x: current.x - event.deltaX, y: current.y - event.deltaY }));
     };
     viewport.addEventListener('wheel', onWheel, { passive: false });
     return () => viewport.removeEventListener('wheel', onWheel);
-  }, []);
+  }, [applyZoom]);
 
   useEffect(() => {
     if (!focusId) return;
@@ -313,8 +357,8 @@ export function Workshop() {
     const viewport = viewportRef.current;
     if (target && viewport) {
       setPan({
-        x: Math.round(viewport.clientWidth / 2 - (target.position.x + NODE_W / 2)),
-        y: Math.round(viewport.clientHeight / 2 - (target.position.y + NODE_H / 2)),
+        x: Math.round(viewport.clientWidth / 2 - (target.position.x + NODE_W / 2) * zoomRef.current),
+        y: Math.round(viewport.clientHeight / 2 - (target.position.y + NODE_H / 2) * zoomRef.current),
       });
       setSelectedIds(machine ? [machine.id] : []);
     }
@@ -336,8 +380,8 @@ export function Workshop() {
         element && element.dataset.nodeId !== current.source ? (element.dataset.nodeId ?? null) : null;
       const next = {
         ...current,
-        x: event.clientX - rect.left - panRef.current.x,
-        y: event.clientY - rect.top - panRef.current.y,
+        x: (event.clientX - rect.left - panRef.current.x) / zoomRef.current,
+        y: (event.clientY - rect.top - panRef.current.y) / zoomRef.current,
         over,
       };
       linkRef.current = next;
@@ -388,6 +432,7 @@ export function Workshop() {
       kind: 'machine',
       startX: event.clientX,
       startY: event.clientY,
+      zoom: zoomRef.current,
       ids: group.map((item) => item.id),
       origins: group.map((item) => ({ ...item.position })),
     };
@@ -403,6 +448,7 @@ export function Workshop() {
       kind: 'warehouse',
       startX: event.clientX,
       startY: event.clientY,
+      zoom: zoomRef.current,
       ids: [warehouse.id],
       origins: [{ ...warehouse.position }],
     };
@@ -413,8 +459,8 @@ export function Workshop() {
   const onNodeMove = (event: ReactPointerEvent<HTMLElement>) => {
     const drag = nodeDragRef.current;
     if (!drag) return;
-    const dx = event.clientX - drag.startX;
-    const dy = event.clientY - drag.startY;
+    const dx = (event.clientX - drag.startX) / drag.zoom;
+    const dy = (event.clientY - drag.startY) / drag.zoom;
     if (drag.kind === 'warehouse') {
       moveWarehouse(drag.ids[0], { x: drag.origins[0].x + dx, y: drag.origins[0].y + dy });
       return;
@@ -445,8 +491,8 @@ export function Workshop() {
 
     if (event.shiftKey || selectMode) {
       const rect = viewport.getBoundingClientRect();
-      const startX = event.clientX - rect.left - pan.x;
-      const startY = event.clientY - rect.top - pan.y;
+      const startX = (event.clientX - rect.left - panRef.current.x) / zoomRef.current;
+      const startY = (event.clientY - rect.top - panRef.current.y) / zoomRef.current;
       boxRef.current = { startX, startY, base: selectedIds };
       setBox({ x1: startX, y1: startY, x2: startX, y2: startY });
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -470,8 +516,8 @@ export function Workshop() {
       const viewport = viewportRef.current;
       if (!viewport) return;
       const rect = viewport.getBoundingClientRect();
-      const x = event.clientX - rect.left - pan.x;
-      const y = event.clientY - rect.top - pan.y;
+      const x = (event.clientX - rect.left - panRef.current.x) / zoomRef.current;
+      const y = (event.clientY - rect.top - panRef.current.y) / zoomRef.current;
       setBox({ x1: boxDrag.startX, y1: boxDrag.startY, x2: x, y2: y });
       const left = Math.min(boxDrag.startX, x);
       const right = Math.max(boxDrag.startX, x);
@@ -523,8 +569,8 @@ export function Workshop() {
     const current: LinkDrag = {
       source: machineId,
       slot,
-      x: event.clientX - rect.left - pan.x,
-      y: event.clientY - rect.top - pan.y,
+      x: (event.clientX - rect.left - panRef.current.x) / zoomRef.current,
+      y: (event.clientY - rect.top - panRef.current.y) / zoomRef.current,
       over: null,
     };
     linkRef.current = current;
@@ -554,9 +600,10 @@ export function Workshop() {
     const maxX = Math.max(...picks.map((machine) => machine.position.x)) + NODE_W;
     const minY = Math.min(...picks.map((machine) => machine.position.y));
     const maxY = Math.max(...picks.map((machine) => machine.position.y)) + NODE_H;
+    const scale = zoomRef.current;
     setPan({
-      x: Math.round(viewport.clientWidth / 2 - (minX + maxX) / 2),
-      y: Math.round(viewport.clientHeight / 2 - (minY + maxY) / 2),
+      x: Math.round(viewport.clientWidth / 2 - ((minX + maxX) / 2) * scale),
+      y: Math.round(viewport.clientHeight / 2 - ((minY + maxY) / 2) * scale),
     });
   }, []);
 
@@ -628,9 +675,10 @@ export function Workshop() {
     const maxX = Math.max(...xs.map((x) => x + NODE_W));
     const minY = Math.min(...ys);
     const maxY = Math.max(...ys.map((y) => y + NODE_H));
+    const scale = zoomRef.current;
     setPan({
-      x: Math.round(viewport.clientWidth / 2 - (minX + maxX) / 2),
-      y: Math.round(viewport.clientHeight / 2 - (minY + maxY) / 2),
+      x: Math.round(viewport.clientWidth / 2 - ((minX + maxX) / 2) * scale),
+      y: Math.round(viewport.clientHeight / 2 - ((minY + maxY) / 2) * scale),
     });
   };
 
@@ -694,7 +742,10 @@ export function Workshop() {
       <div
         className={canvasClass}
         ref={viewportRef}
-        style={{ backgroundPosition: `${pan.x}px ${pan.y}px` }}
+        style={{
+          backgroundPosition: `${pan.x}px ${pan.y}px`,
+          backgroundSize: `${26 * zoom}px ${26 * zoom}px, ${130 * zoom}px ${130 * zoom}px, ${130 * zoom}px ${130 * zoom}px`,
+        }}
         onPointerDown={onCanvasDown}
         onPointerMove={onCanvasMove}
         onPointerUp={onCanvasUp}
@@ -725,7 +776,7 @@ export function Workshop() {
               <path d="M 0 0 L 10 5 L 0 10 z" fill="#5fc48f" />
             </marker>
           </defs>
-          <g transform={`translate(${pan.x} ${pan.y})`}>
+          <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom})`}>
             {paths.map((path, index) => (
               <path
                 key={`${path}-${index}`}
@@ -735,6 +786,7 @@ export function Workshop() {
                 strokeWidth={2}
                 strokeOpacity={0.5}
                 markerEnd="url(#flow-arrow)"
+                vectorEffect="non-scaling-stroke"
               />
             ))}
             {byproductPaths.map((path, index) => (
@@ -747,15 +799,26 @@ export function Workshop() {
                 strokeOpacity={0.42}
                 strokeDasharray="5 5"
                 markerEnd="url(#flow-arrow-waste)"
+                vectorEffect="non-scaling-stroke"
               />
             ))}
             {ghostPath && (
-              <path d={ghostPath} fill="none" stroke="#f4ba61" strokeWidth={2} strokeDasharray="6 5" />
+              <path
+                d={ghostPath}
+                fill="none"
+                stroke="#f4ba61"
+                strokeWidth={2}
+                strokeDasharray="6 5"
+                vectorEffect="non-scaling-stroke"
+              />
             )}
           </g>
         </svg>
 
-        <div className="canvas-world" style={{ transform: `translate(${pan.x}px, ${pan.y}px)` }}>
+        <div
+          className="canvas-world"
+          style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
+        >
           {machines.map((machine) => (
             <GraphNode
               key={machine.id}
@@ -812,11 +875,12 @@ export function Workshop() {
               {machines.length} / {slotLimit} зданий
             </strong>
             <span className="muted small">
-              {warehouses.length} {plural(warehouses.length, 'склад', 'склада', 'складов')} · {paths.length} связей
+              {warehouses.length} {plural(warehouses.length, 'склад', 'склада', 'складов')} · {paths.length}{' '}
+              {plural(paths.length, 'связь', 'связи', 'связей')} · {Math.round(zoom * 100)}%
             </span>
           </div>
           <span className="canvas-hint">
-            Фон — панорама · Shift — рамка · Ctrl+C/V — копия · Delete — снос · точка справа — связь
+            ЛКМ + колесо — масштаб · Shift — рамка · Ctrl+C/V — копия · Delete — снос · точка справа — связь
           </span>
         </div>
         <div className="canvas-actions">

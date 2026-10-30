@@ -16,7 +16,7 @@ import { IconTrophy } from './components/icons';
 import { ACHIEVEMENTS, ACHIEVEMENT_BY_ID, FEATURED_BONUS, ITEMS, LOAN_LIMIT, TECH_ORDER } from './sim/data';
 import { totalStock } from './sim/engine';
 import { saveState, useGame } from './store';
-import { playSound } from './sound';
+import { playSound, startMusic } from './sound';
 import type { PanelId } from './store';
 import './styles.css';
 
@@ -60,6 +60,18 @@ export default function App() {
 
     frameId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(frameId);
+  }, []);
+
+  useEffect(() => {
+    const start = () => {
+      if (useGame.getState().soundOn) startMusic();
+    };
+    window.addEventListener('pointerdown', start, { once: true });
+    window.addEventListener('keydown', start, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', start);
+      window.removeEventListener('keydown', start);
+    };
   }, []);
 
   useEffect(() => {

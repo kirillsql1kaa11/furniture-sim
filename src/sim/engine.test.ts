@@ -163,7 +163,7 @@ describe('стартовое состояние', () => {
       for (const required of tech.requires) expect(TECHS[required]).toBeDefined();
     }
     expect(TECH_ORDER).toHaveLength(Object.keys(TECHS).length);
-    expect(ACHIEVEMENTS.length).toBe(19);
+    expect(ACHIEVEMENTS.length).toBe(30);
     expect(XP_THRESHOLDS).toHaveLength(4);
   });
 });
@@ -918,6 +918,16 @@ describe('достижения', () => {
     state.day = 7;
     checkAchievements(state);
     expect(state.achievements).toEqual(expect.arrayContaining(['academy', 'week']));
+  });
+
+  it('полный каталог зданий и все изделия верстака открывают достижения', () => {
+    const state = createInitialState();
+    state.metrics.builtTypes = Object.keys(MACHINES) as MachineType[];
+    for (const id of MACHINES.workbench.recipes) {
+      state.metrics.byItem[RECIPES[id].output] = 1;
+    }
+    checkAchievements(state);
+    expect(state.achievements).toEqual(expect.arrayContaining(['catalog', 'benchMaster']));
   });
 });
 

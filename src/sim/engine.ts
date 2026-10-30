@@ -345,6 +345,7 @@ export function createInitialState(): GameState {
       researched: 0,
       copied: 0,
       demolished: 0,
+      builtTypes: ['logger', 'sawmill', 'planer', 'workbench'],
       maxMoney: START_MONEY,
       byItem: {},
     },
@@ -631,6 +632,7 @@ export function buildMachine(state: GameState, type: MachineType, position: Poin
   next.money -= def.cost;
   next.stats.spent += def.cost;
   next.metrics.built += 1;
+  if (!next.metrics.builtTypes.includes(type)) next.metrics.builtTypes.push(type);
   const recipeId = def.recipes.find((id) => isRecipeUnlocked(next, id)) ?? def.recipes[0] ?? null;
   const defaultTarget = next.warehouses[0]?.id ?? 'market';
   next.machines.push({
@@ -794,6 +796,9 @@ export function copyMachines(state: GameState, ids: string[]): CopyResult | null
   next.stats.spent += cost;
   next.metrics.built += sources.length;
   next.metrics.copied += sources.length;
+  for (const source of sources) {
+    if (!next.metrics.builtTypes.includes(source.type)) next.metrics.builtTypes.push(source.type);
+  }
   addLog(next, `Скопировано: ${sources.length} зданий за ${cost} ₽`, 'money');
   checkAchievements(next);
   return { state: next, ids: created, cost };
